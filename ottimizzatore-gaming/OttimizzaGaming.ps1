@@ -1,13 +1,21 @@
 ﻿<#
   Ottimizzatore Gaming - Windows 10/11, PowerShell 5.1 o successivo.
   Analizza il PC, prepara Windows per giocare e rimette tutto a posto alla fine.
-  Non tocca antivirus, aggiornamenti, servizi, file di paging o driver.
+  Non tocca antivirus, aggiornamenti, servizi o file di paging.
+  Del driver NVIDIA cambia solo il profilo di GTA IV, se lo chiedi, e lo sa ripristinare.
 #>
-param([switch]$SoloFunzioni)
+param(
+    [switch]$SoloFunzioni,
+    # Uso interno: operazioni eseguite in una finestra da amministratore.
+    [ValidateSet('', 'CpuCrea', 'CpuRimuovi', 'NvidiaApplica', 'NvidiaRipristina')][string]$Operazione = ''
+)
 
 $CartellaDati = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OttimizzatoreGaming'
 $FileStato = Join-Path $CartellaDati 'stato.json'
 $PianoPrestazioni = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+$PianoBilanciato = '381b4222-f694-41f0-9685-ff5bb260df2e'
+$PianoCpu = '6f747467-616d-4e67-8370-750000000001'   # creato da questo script
+$FileNvidia = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'OttimizzatoreGaming\nvidia.json'
 
 # Programmi che si possono chiudere mentre si gioca. Aggiungi o togli nomi qui (senza .exe).
 $ProgrammiChiudibili = @('chrome','msedge','firefox','opera','brave','Discord','Teams','ms-teams',
@@ -225,9 +233,9 @@ function Attiva-ModalitaGioco {
         catch { Write-Host "  Non riuscito: $($i.Testo)" -ForegroundColor Yellow }
     }
     if (Leggi-SuBatteria) { Write-Host '  Sei a batteria: non cambio il piano energetico. Collega l''alimentatore.' -ForegroundColor Yellow }
-    elseif (-not (Esiste-Piano $PianoPrestazioni)) { Write-Host '  Piano "Prestazioni elevate" non presente: lascio quello attuale.' }
-    elseif (Imposta-Piano $PianoPrestazioni) { Write-Host '  Piano energetico: Prestazioni elevate' -ForegroundColor Green }
-    else { Write-Host '  Piano energetico non cambiato.' -ForegroundColor Yellow }
+    elseif ((Esiste-Piano $PianoCpu) -and (Imposta-Piano $PianoCpu)) { Write-Host '  Piano energetico: Gaming massime prestazioni' -ForegroundColor Green }
+    elseif ((Esiste-Piano $PianoPrestazioni) -and (Imposta-Piano $PianoPrestazioni)) { Write-Host '  Piano energetico: Prestazioni elevate' -ForegroundColor Green }
+    else { Write-Host '  Piano energetico non cambiato. Puoi crearne uno con la voce 6.' -ForegroundColor Yellow }
 }
 
 function Ripristina-Impostazioni {
@@ -301,8 +309,238 @@ function Pulisci-Temporanei {
     Write-Host "Eliminati $fatti file; $($lista.Count - $fatti) erano in uso o protetti." -ForegroundColor Green
 }
 
+# ---------- 5. Profilo CPU ----------
+function Esegui-Powercfg {
+    & powercfg.exe @args 2>&1 | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+function Crea-PianoCpu {
+    if (-not (Esiste-Piano $PianoCpu)) {
+        # Copia "Prestazioni elevate"; se manca, "Bilanciato". I piani originali restano intatti.
+        if (-not (Esegui-Powercfg /duplicatescheme $PianoPrestazioni $PianoCpu) -and
+            -not (Esegui-Powercfg /duplicatescheme $PianoBilanciato $PianoCpu)) { throw 'Windows non ha permesso di creare il piano energetico.' }
+    }
+    [void](Esegui-Powercfg /changename $PianoCpu 'Gaming massime prestazioni' 'Creato da Ottimizzatore Gaming')
+    $cpu = '54533251-82be-4824-96c1-47b60b740d00'
+    # Valori applicati solo con l'alimentatore collegato.
+    $voci = @(
+        @('CPU minima al 100%', $cpu, '893dee8e-2bef-41e0-89c6-b55d0929964c', 100),
+        @('CPU massima al 100%', $cpu, 'bc5038f7-23e0-4960-96da-33abaf5935ec', 100),
+        @('Raffreddamento attivo (prima la ventola, poi il rallentamento)', $cpu, '94d3a615-a899-4ac5-ae2b-e4d8f634367f', 1),
+        @('Turbo aggressivo, se la CPU lo ha', $cpu, 'be337238-0d82-4146-a960-4f3749d470c7', 2),
+        @('Tutti i core sempre attivi', $cpu, '0cc5b647-c1df-4637-891a-dec35c318583', 100),
+        @('Risparmio energetico PCI Express spento', '501a4d13-42af-4429-9fd1-a8218c268e20', 'ee12f906-d277-404b-b6da-e5fa1a576df5', 0)
+    )
+    foreach ($v in $voci) {
+        if (Esegui-Powercfg /setacvalueindex $PianoCpu $v[1] $v[2] $v[3]) { Write-Host "  $($v[0])" -ForegroundColor Green }
+        else { Write-Host "  Non disponibile su questo PC: $($v[0])" -ForegroundColor Yellow }
+    }
+    # A batteria la CPU deve poter rallentare.
+    [void](Esegui-Powercfg /setdcvalueindex $PianoCpu $cpu '893dee8e-2bef-41e0-89c6-b55d0929964c' 5)
+    Write-Host 'Profilo creato. La modalità gioco (voce 2) lo attiva e lo toglie da sola.' -ForegroundColor Green
+    Write-Host 'Su un portatile vecchio controlla il calore: se si surriscalda, la CPU rallenta e il profilo peggiora le cose.' -ForegroundColor Yellow
+}
+function Rimuovi-PianoCpu {
+    if (-not (Esiste-Piano $PianoCpu)) { Write-Host 'Il profilo CPU non c''è.'; return }
+    if ((Leggi-PianoAttivo) -eq $PianoCpu -and -not (Imposta-Piano $PianoBilanciato)) { throw 'Il profilo è in uso e non riesco a cambiarlo.' }
+    if (Esegui-Powercfg /delete $PianoCpu) { Write-Host 'Profilo CPU rimosso.' -ForegroundColor Green }
+    else { throw 'Windows non ha permesso di rimuovere il profilo.' }
+}
+
+# ---------- 6. Profilo NVIDIA per GTA IV ----------
+# Usa l'interfaccia ufficiale del driver (NVAPI), la stessa base dati del Pannello di controllo NVIDIA.
+$CodiceNvidia = @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace OttGaming {
+public class ErroreNvidia : Exception {
+    public int Codice;
+    public ErroreNvidia(string f, int c) : base("NVIDIA " + f + ": errore " + c) { Codice = c; }
+}
+public class ProfiloNvidia : IDisposable {
+    [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)]
+    static extern IntPtr Cerca(uint id);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int F0();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int F1(IntPtr a);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FOut(out IntPtr a);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int F2(IntPtr a, IntPtr b);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FTrovaApp(IntPtr s, byte[] nome, out IntPtr p, byte[] app);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FTrovaProfilo(IntPtr s, byte[] nome, out IntPtr p);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FCrea(IntPtr s, byte[] info, out IntPtr p);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FStruttura(IntPtr s, IntPtr p, byte[] dati);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FLeggi(IntPtr s, IntPtr p, uint id, byte[] dati);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FId(IntPtr s, IntPtr p, uint id);
+
+    // Dimensioni e posizioni prese da nvapi.h (NVDRS_*_V1).
+    const int Testo = 4096, DimVoce = 12320, DimProfilo = 4116, DimApp = 12296;
+    IntPtr sessione = IntPtr.Zero, profilo = IntPtr.Zero;
+
+    static T Funzione<T>(uint id) where T : class {
+        IntPtr p = Cerca(id);
+        if (p == IntPtr.Zero) throw new ErroreNvidia("funzione assente " + id.ToString("X8"), -136);
+        return (T)(object)Marshal.GetDelegateForFunctionPointer(p, typeof(T));
+    }
+    static void Ok(string f, int c) { if (c != 0) throw new ErroreNvidia(f, c); }
+    static byte[] Nuova(int dim) { byte[] b = new byte[dim]; Metti(b, 0, (uint)(dim | (1 << 16))); return b; }
+    static void Metti(byte[] b, int pos, uint v) { BitConverter.GetBytes(v).CopyTo(b, pos); }
+    static void MettiTesto(byte[] b, int pos, string t) {
+        byte[] x = Encoding.Unicode.GetBytes(t);
+        if (x.Length > Testo - 2) throw new ArgumentException("Percorso troppo lungo");
+        x.CopyTo(b, pos);
+    }
+    static byte[] SoloTesto(string t) { byte[] b = new byte[Testo]; MettiTesto(b, 0, t); return b; }
+
+    public ProfiloNvidia() {
+        Ok("Initialize", Funzione<F0>(0x0150e828)());
+        Ok("CreateSession", Funzione<FOut>(0x0694d52e)(out sessione));
+        try { Ok("LoadSettings", Funzione<F1>(0x375dbd6b)(sessione)); } catch { Dispose(); throw; }
+    }
+    // Profilo gia associato all'eseguibile. Falso se non esiste.
+    public bool TrovaApp(string exe) {
+        int c = Funzione<FTrovaApp>(0xeee566b2)(sessione, SoloTesto(exe), out profilo, Nuova(DimApp));
+        if (c == -166) return false;
+        Ok("FindApplicationByName", c); return true;
+    }
+    public bool TrovaProfilo(string nome) {
+        int c = Funzione<FTrovaProfilo>(0x7e4a9a0b)(sessione, SoloTesto(nome), out profilo);
+        if (c == -163) return false;
+        Ok("FindProfileByName", c); return true;
+    }
+    public void Crea(string nome, string exe) {
+        byte[] info = Nuova(DimProfilo); MettiTesto(info, 4, nome);
+        Ok("CreateProfile", Funzione<FCrea>(0xcc176068)(sessione, info, out profilo));
+        byte[] app = Nuova(DimApp); MettiTesto(app, 8, exe); MettiTesto(app, 8 + Testo, "Grand Theft Auto IV");
+        Ok("CreateApplication", Funzione<FStruttura>(0x4347a9de)(sessione, profilo, app));
+    }
+    public void Elimina() { Ok("DeleteProfile", Funzione<F2>(0x17093206)(sessione, profilo)); }
+    // Valore scelto dall'utente in questo profilo; -1 se vale quello predefinito.
+    public long LeggiUtente(uint id) {
+        byte[] b = Nuova(DimVoce);
+        int c = Funzione<FLeggi>(0x73bf8338)(sessione, profilo, id, b);
+        if (c == -160) return -1;
+        Ok("GetSetting", c);
+        bool qui = BitConverter.ToUInt32(b, 4108) == 0, predefinito = BitConverter.ToUInt32(b, 4112) != 0;
+        return (qui && !predefinito) ? (long)BitConverter.ToUInt32(b, 8220) : -1;
+    }
+    public void Scrivi(uint id, uint valore) {
+        byte[] b = Nuova(DimVoce); Metti(b, 4100, id); Metti(b, 8220, valore);
+        Ok("SetSetting", Funzione<FStruttura>(0x577dd202)(sessione, profilo, b));
+    }
+    public void Predefinito(uint id) {
+        int c = Funzione<FId>(0x53f0381e)(sessione, profilo, id);
+        if (c != -160) Ok("RestoreProfileDefaultSetting", c);
+    }
+    // Finche non si chiama Salva, il driver non cambia nulla.
+    public void Salva() { Ok("SaveSettings", Funzione<F1>(0xfcbc7e14)(sessione)); }
+    public void Dispose() {
+        if (sessione != IntPtr.Zero) { Funzione<F1>(0xdad9cff8)(sessione); sessione = IntPtr.Zero; }
+    }
+}}
+"@
+$NomeProfiloNvidia = 'GTA IV - Ottimizzatore Gaming'
+
+function Apri-Nvidia {
+    if (-not ('OttGaming.ProfiloNvidia' -as [type])) { Add-Type -TypeDefinition $CodiceNvidia }
+    try { return (New-Object OttGaming.ProfiloNvidia) }
+    catch {
+        $e = $_.Exception.GetBaseException()
+        if ($e -is [DllNotFoundException]) { throw 'Driver NVIDIA non trovato: installa prima il driver.' }
+        throw $e
+    }
+}
+function Ha-DueSchede { return (@(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'Intel|AMD|Radeon' }).Count -gt 0) }
+
+function Ottieni-VociNvidia($DueSchede) {
+    $voci = @(
+        @{ Id = 0x1057EB71; Valore = 1; Testo = 'Gestione alimentazione: prestazioni massime' },
+        @{ Id = 0x00CE2691; Valore = 20; Testo = 'Filtro texture: prestazioni elevate' }
+    )
+    if ($DueSchede) {
+        $voci += @{ Id = 0x10F9DC80; Valore = 1; Testo = 'Usa la scheda NVIDIA, non quella integrata (1/2)' }
+        $voci += @{ Id = 0x10F9DC81; Valore = 1; Testo = 'Usa la scheda NVIDIA, non quella integrata (2/2)' }
+    }
+    return $voci
+}
+function Trova-ProfiloGta4($Nv) {
+    try { return $Nv.TrovaApp('GTAIV.exe') }
+    catch {
+        if ($_.Exception.GetBaseException().Codice -ne -182) { throw }
+        # Piu profili usano lo stesso nome: serve il percorso completo.
+        $exe = (Read-Host 'Incolla il percorso completo di GTAIV.exe').Trim().Trim('"')
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'File non trovato.' }
+        return $Nv.TrovaApp($exe.Replace('\', '/'))
+    }
+}
+function Applica-Nvidia {
+    $nv = Apri-Nvidia
+    try {
+        $creato = -not (Trova-ProfiloGta4 $nv)
+        if ($creato) { $nv.Crea($NomeProfiloNvidia, 'gtaiv.exe') }
+        $voci = @(Ottieni-VociNvidia (Ha-DueSchede))
+        # Prima si salvano i valori originali, poi si modifica.
+        if (-not (Test-Path $FileNvidia)) {
+            $originali = @(foreach ($v in $voci) { [pscustomobject]@{ Id = $v.Id; Valore = $nv.LeggiUtente($v.Id) } })
+            New-Item -ItemType Directory -Path (Split-Path $FileNvidia) -Force -ErrorAction Stop | Out-Null
+            [pscustomobject]@{ Creato = $creato; Valori = $originali } | ConvertTo-Json -Depth 4 |
+                Set-Content -Path $FileNvidia -Encoding UTF8 -ErrorAction Stop
+            $nuovoFile = $true
+        }
+        try {
+            foreach ($v in $voci) { $nv.Scrivi($v.Id, $v.Valore) }
+            $nv.Salva()
+        } catch { if ($nuovoFile) { Remove-Item $FileNvidia }; throw }
+        foreach ($v in $voci) { Write-Host "  $($v.Testo)" -ForegroundColor Green }
+        Write-Host 'Profilo NVIDIA di GTA IV applicato. Vale solo per questo gioco.' -ForegroundColor Green
+    } finally { $nv.Dispose() }
+}
+function Ripristina-Nvidia {
+    if (-not (Test-Path $FileNvidia)) { Write-Host 'Nessun profilo NVIDIA da ripristinare.'; return }
+    $stato = Get-Content $FileNvidia -Raw -Encoding UTF8 | ConvertFrom-Json
+    $nv = Apri-Nvidia
+    try {
+        if ($stato.Creato) { if ($nv.TrovaProfilo($NomeProfiloNvidia)) { $nv.Elimina() } }
+        elseif (Trova-ProfiloGta4 $nv) {
+            foreach ($v in @($stato.Valori)) { if ($v.Valore -lt 0) { $nv.Predefinito($v.Id) } else { $nv.Scrivi($v.Id, $v.Valore) } }
+        }
+        $nv.Salva()
+        Remove-Item $FileNvidia
+        Write-Host 'Profilo NVIDIA riportato come prima.' -ForegroundColor Green
+    } finally { $nv.Dispose() }
+}
+
+# ---------- Operazioni da amministratore ----------
+function Esegui-Operazione($Nome) {
+    switch ($Nome) {
+        'CpuCrea' { Crea-PianoCpu }
+        'CpuRimuovi' { Rimuovi-PianoCpu }
+        'NvidiaApplica' { Applica-Nvidia }
+        'NvidiaRipristina' { Ripristina-Nvidia }
+    }
+}
+function Avvia-ComeAdmin($Nome) {
+    $io = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ($io.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Esegui-Operazione $Nome; return }
+    Write-Host 'Windows chiederà il permesso di amministratore: il risultato appare in una seconda finestra.'
+    try {
+        Start-Process powershell.exe -Verb RunAs -Wait -ErrorAction Stop -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Operazione $Nome"
+    } catch { Write-Host 'Permesso negato: non ho cambiato nulla.' -ForegroundColor Yellow }
+}
+function Scegli-Azione($Titolo, $Applica, $Togli) {
+    Scrivi-Titolo $Titolo
+    switch ((Read-Host '[A]pplica, [R]ipristina, Invio per tornare indietro').Trim().ToUpper()) {
+        'A' { Avvia-ComeAdmin $Applica }
+        'R' { Avvia-ComeAdmin $Togli }
+    }
+}
+
 # ---------- Menu ----------
 if ($SoloFunzioni) { return }
+if ($Operazione) {
+    try { Esegui-Operazione $Operazione } catch { Write-Host "Errore: $($_.Exception.GetBaseException().Message)" -ForegroundColor Red }
+    Read-Host 'Premi Invio per chiudere' | Out-Null
+    exit
+}
 
 if (Test-Path $FileStato) {
     Write-Host 'L''ultima sessione non è stata chiusa correttamente.' -ForegroundColor Yellow
@@ -315,6 +553,8 @@ while ($true) {
     Write-Host '3. Ripristina le impostazioni originali'
     Write-Host '4. Chiudi programmi e libera RAM'
     Write-Host '5. Pulisci file temporanei vecchi'
+    Write-Host '6. Profilo CPU massime prestazioni'
+    Write-Host '7. Profilo NVIDIA per GTA IV'
     Write-Host '0. Esci'
     try {
         switch ((Read-Host 'Scelta').Trim()) {
@@ -323,8 +563,10 @@ while ($true) {
             '3' { Ripristina-Impostazioni }
             '4' { Chiudi-Programmi; Libera-Ram @() }
             '5' { Pulisci-Temporanei }
+            '6' { Scegli-Azione 'Profilo CPU massime prestazioni' 'CpuCrea' 'CpuRimuovi' }
+            '7' { Scegli-Azione 'Profilo NVIDIA per GTA IV' 'NvidiaApplica' 'NvidiaRipristina' }
             '0' { exit }
-            default { Write-Host 'Scegli un numero da 0 a 5.' }
+            default { Write-Host 'Scegli un numero da 0 a 7.' }
         }
     } catch { Write-Host "Errore: $($_.Exception.Message)" -ForegroundColor Red }
 }

@@ -10,7 +10,8 @@ function Leggi-Registro($Percorso, $Nome) { $script:reg["$Percorso|$Nome"] }
 function Scrivi-Registro($Percorso, $Nome, $Valore) { if ($script:guasto) { throw 'x' }; $script:reg["$Percorso|$Nome"] = $Valore }
 function Togli-Registro($Percorso, $Nome) { $script:reg.Remove("$Percorso|$Nome") }
 function Leggi-PianoAttivo { $script:piano }
-function Esiste-Piano($Guid) { $true }
+$script:piani = @($PianoPrestazioni)
+function Esiste-Piano($Guid) { $script:piani -contains $Guid }
 function Imposta-Piano($Guid) { $script:piano = $Guid; $true }
 function Leggi-SuBatteria { $script:batteria }
 
@@ -28,6 +29,10 @@ Verifica 'file di stato eliminato' (-not (Test-Path $FileStato))
 $script:batteria = $true; Attiva-ModalitaGioco | Out-Null
 Verifica 'a batteria: piano invariato' ($script:piano -eq $orig)
 Ripristina-Impostazioni | Out-Null
+$script:batteria = $false; $script:piani += $PianoCpu; Attiva-ModalitaGioco | Out-Null
+Verifica 'modalita gioco: preferisce il profilo CPU' ($script:piano -eq $PianoCpu)
+Ripristina-Impostazioni | Out-Null
+Verifica 'profilo CPU: torna il piano originale' ($script:piano -eq $orig)
 
 foreach ($n in 'NVIDIA GeForce GT 620M','NVIDIA GeForce 820M','NVIDIA GeForce GT 540M') { Verifica "Fermi: $n" (Test-Fermi $n) }
 foreach ($n in 'NVIDIA GeForce RTX 4080 SUPER','NVIDIA GeForce MX550','NVIDIA GeForce 920M','NVIDIA GeForce GT 1030','Intel(R) HD Graphics 520') { Verifica "non Fermi: $n" (-not (Test-Fermi $n)) }
