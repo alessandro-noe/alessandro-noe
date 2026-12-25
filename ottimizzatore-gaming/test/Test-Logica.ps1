@@ -54,5 +54,15 @@ New-Item -ItemType SymbolicLink -Path "$t/link" -Target $fuori | Out-Null
 $trovati = @(Trova-FileVecchi $t 7)
 Verifica 'pulizia: solo file vecchi, collegamenti saltati' ($trovati.Count -eq 1 -and $trovati[0].Name -eq 'vecchio.txt')
 
+$u = @(Unisci-Parametri @('-norestrictions -viewdistance 60', '-width 1920') @('-width 1280', '-viewdistance 20'))
+Verifica 'GTA IV: parametri uniti senza doppioni' (($u -join '|') -eq '-norestrictions|-width 1280|-viewdistance 20')
+$gioco = Join-Path $base 'gioco'; New-Item -ItemType Directory $gioco | Out-Null
+function Ottieni-CartellaGta4 { $gioco }
+$cl = Join-Path $gioco 'commandline.txt'
+Applica-Gta4 | Out-Null; $scritto = (Get-Content $cl) -contains '-detailquality 10'; Applica-Gta4 | Out-Null; Ripristina-Gta4 | Out-Null
+Verifica 'GTA IV: file nuovo creato e poi tolto' ($scritto -and @(Get-ChildItem $gioco).Count -eq 0)
+'-norestrictions' | Set-Content $cl; Applica-Gta4 | Out-Null; Applica-Gta4 | Out-Null; Ripristina-Gta4 | Out-Null
+Verifica 'GTA IV: file esistente ripristinato' ((Get-Content $cl) -eq '-norestrictions' -and @(Get-ChildItem $gioco).Count -eq 1)
+
 Remove-Item $base -Recurse -Force
 if ($script:errori) { "$($script:errori) prove fallite"; exit 1 } else { 'Tutte le prove superate' }

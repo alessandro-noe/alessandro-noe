@@ -7,7 +7,7 @@
 param(
     [switch]$SoloFunzioni,
     # Uso interno: operazioni eseguite in una finestra da amministratore.
-    [ValidateSet('', 'CpuCrea', 'CpuRimuovi', 'NvidiaApplica', 'NvidiaRipristina')][string]$Operazione = ''
+    [ValidateSet('', 'CpuCrea', 'CpuRimuovi', 'NvidiaApplica', 'NvidiaRipristina', 'Gta4Applica', 'Gta4Ripristina')][string]$Operazione = ''
 )
 
 $CartellaDati = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OttimizzatoreGaming'
@@ -509,6 +509,56 @@ function Ripristina-Nvidia {
     } finally { $nv.Dispose() }
 }
 
+# ---------- 7. Impostazioni grafiche di GTA IV ----------
+# SETTINGS.CFG e' cifrato: si usa commandline.txt, letto dal gioco all'avvio.
+$ParametriGta4 = @('-width 1280', '-height 720', '-texturequality 1', '-shadowquality 1', '-shadowdensity 0',
+    '-viewdistance 20', '-detailquality 10', '-minspecaudio')
+
+function Unisci-Parametri($Esistenti, $Nuovi) {
+    $nomi = @($Nuovi | ForEach-Object { ($_ -split '\s+')[0] })
+    # I parametri possono stare tutti su una riga: li separo a ogni "-lettera".
+    $vecchi = @([regex]::Split((@($Esistenti) -join ' '), '\s+(?=-[A-Za-z])') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    return @($vecchi | Where-Object { $nomi -notcontains ($_ -split '\s+')[0] }) + @($Nuovi)
+}
+function Ottieni-CartellaGta4 {
+    if (Get-Process -Name GTAIV -ErrorAction SilentlyContinue) { throw 'Chiudi prima GTA IV.' }
+    . (Join-Path $PSScriptRoot 'LeggiGTA4.ps1') -SoloFunzioni
+    $exe = Trova-Gioco
+    if (-not $exe) { $exe = (Read-Host 'Gioco non trovato. Incolla il percorso completo di GTAIV.exe').Trim().Trim('"') }
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'GTAIV.exe non trovato.' }
+    return (Split-Path $exe)
+}
+function Applica-Gta4 {
+    $file = Join-Path (Ottieni-CartellaGta4) 'commandline.txt'
+    $copia = "$file.originale"
+    $esistenti = @()
+    if (Test-Path -LiteralPath $file) { $esistenti = @(Get-Content -LiteralPath $file) }
+    # La copia si fa una volta sola. Vuota significa che prima il file non c'era.
+    if (-not (Test-Path -LiteralPath $copia)) {
+        if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file $copia -ErrorAction Stop }
+        else { New-Item -ItemType File -Path $copia -ErrorAction Stop | Out-Null }
+    }
+    $tutti = @(Unisci-Parametri $esistenti $ParametriGta4)
+    $tutti | Set-Content -LiteralPath $file -Encoding ASCII -ErrorAction Stop
+    $tutti | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
+    Write-Host 'Impostazioni di GTA IV scritte.' -ForegroundColor Green
+    Write-Host 'Da mettere a mano nel gioco: traffico 10, riflessi e acqua bassi, limite 30 fps.' -ForegroundColor Yellow
+    try {
+        $tutti -join ' ' | Set-Clipboard
+        Write-Host 'Se il gioco le ignora, incollale (Ctrl+V) nei parametri di avvio di Steam o del Launcher Rockstar.'
+    } catch { }
+}
+function Ripristina-Gta4 {
+    $file = Join-Path (Ottieni-CartellaGta4) 'commandline.txt'
+    $copia = "$file.originale"
+    if (-not (Test-Path -LiteralPath $copia)) { Write-Host 'Niente da ripristinare.'; return }
+    if ((Get-Item -LiteralPath $copia).Length -eq 0) {
+        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $copia -ErrorAction Stop
+    } else { Move-Item -LiteralPath $copia $file -Force -ErrorAction Stop }
+    Write-Host 'commandline.txt riportato come prima. Il gioco può aver già salvato i valori: controllali nel menu.' -ForegroundColor Green
+}
+
 # ---------- Operazioni da amministratore ----------
 function Esegui-Operazione($Nome) {
     switch ($Nome) {
@@ -516,6 +566,8 @@ function Esegui-Operazione($Nome) {
         'CpuRimuovi' { Rimuovi-PianoCpu }
         'NvidiaApplica' { Applica-Nvidia }
         'NvidiaRipristina' { Ripristina-Nvidia }
+        'Gta4Applica' { Applica-Gta4 }
+        'Gta4Ripristina' { Ripristina-Gta4 }
     }
 }
 function Avvia-ComeAdmin($Nome) {
@@ -555,6 +607,7 @@ while ($true) {
     Write-Host '5. Pulisci file temporanei vecchi'
     Write-Host '6. Profilo CPU massime prestazioni'
     Write-Host '7. Profilo NVIDIA per GTA IV'
+    Write-Host '8. Impostazioni leggere di GTA IV'
     Write-Host '0. Esci'
     try {
         switch ((Read-Host 'Scelta').Trim()) {
@@ -565,8 +618,9 @@ while ($true) {
             '5' { Pulisci-Temporanei }
             '6' { Scegli-Azione 'Profilo CPU massime prestazioni' 'CpuCrea' 'CpuRimuovi' }
             '7' { Scegli-Azione 'Profilo NVIDIA per GTA IV' 'NvidiaApplica' 'NvidiaRipristina' }
+            '8' { Scegli-Azione 'Impostazioni leggere di GTA IV' 'Gta4Applica' 'Gta4Ripristina' }
             '0' { exit }
-            default { Write-Host 'Scegli un numero da 0 a 7.' }
+            default { Write-Host 'Scegli un numero da 0 a 8.' }
         }
     } catch { Write-Host "Errore: $($_.Exception.Message)" -ForegroundColor Red }
 }

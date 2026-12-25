@@ -1,6 +1,6 @@
 # Ottimizzatore Gaming
 
-Script per Windows 10/11 che analizza il PC e lo prepara per giocare. Non serve installare nulla. Solo le voci 6 e 7 chiedono il permesso di amministratore.
+Script per Windows 10/11 che analizza il PC e lo prepara per giocare. Non serve installare nulla. Solo le voci 6, 7 e 8 chiedono il permesso di amministratore.
 
 ## Uso
 
@@ -19,8 +19,9 @@ Script per Windows 10/11 che analizza il PC e lo prepara per giocare. Non serve 
 | 5. Pulisci | Elimina, dopo conferma, i file temporanei più vecchi di 7 giorni |
 | 6. Profilo CPU | Crea il piano "Gaming massime prestazioni", valido con l'alimentatore collegato. La modalità gioco lo attiva e lo toglie da sola |
 | 7. Profilo NVIDIA | Solo per GTA IV: alimentazione al massimo, filtro texture veloce e, sui portatili, uso della scheda NVIDIA |
+| 8. GTA IV leggero | A gioco chiuso scrive in `commandline.txt` 1280x720, texture medie, ombre basse e distanze ridotte. Traffico, riflessi, acqua e limite fps vanno messi nel gioco |
 
-Le voci 6 e 7 si annullano scegliendo **R**.
+Le voci 6, 7 e 8 si annullano scegliendo **R**.
 
 ## Limiti
 
