@@ -30,3 +30,10 @@ Le voci 6 e 7 si annullano scegliendo **R**.
 - I profili per GTA 4 sono stime da provare.
 - Su un portatile vecchio il profilo CPU scalda di più: se la CPU si surriscalda e rallenta, rimuovilo.
 - Non tocca antivirus, aggiornamenti, servizi o file di paging. Del driver NVIDIA cambia solo il profilo di GTA IV.
+
+## Lettore GTA IV
+
+`LEGGI_GTA4.bat` crea un rapporto sul desktop e lo copia negli appunti. Non modifica nulla.
+
+- **1**: legge l'ultimo benchmark, lo confronta con i precedenti e cerca i crash degli ultimi 7 giorni.
+- **2**: registra CPU, RAM, disco e temperatura della scheda video mentre giochi. Gli FPS arrivano solo dal benchmark del gioco.
